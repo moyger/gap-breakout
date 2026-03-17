@@ -1,1 +1,1 @@
-# Trend Catcher — Data pipeline (IBKR fetch, Parquet cache, resampling)
+# Gap Breakout — Data pipeline (equity data fetch, cache)

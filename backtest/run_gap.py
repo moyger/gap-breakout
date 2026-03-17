@@ -15,7 +15,7 @@ import pandas as pd
 import yaml
 
 from backtest.gap_orb_strategy import GapBreakoutStrategy
-from backtest.analyzers import PropFirmAnalyzer, TradeDurationAnalyzer
+from backtest.analyzers import TradeDurationAnalyzer
 from engine.gap import compute_gap_series, compute_rvol_daily
 from data.fetch_equity import fetch_daily, fetch_intraday
 

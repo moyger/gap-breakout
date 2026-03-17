@@ -1,1 +1,1 @@
-# Trend Catcher — Core engine (indicators, trend, signals, filters)
+# Gap Breakout — Core engine (indicators, gap detection, ORB, session)

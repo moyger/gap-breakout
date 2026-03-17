@@ -1,121 +1,90 @@
-# Trend Catcher — Project Instructions
+# Mabe Gap Breakout — Project Instructions
 
 ## What This Is
 
-Trend Catcher is an intraday trend-following strategy that trades MNQ futures (CME) and ETHUSDT perpetuals (Bybit). It uses DEMA-smoothed ATR trailing bands to detect trend flips, then waits for a lower-timeframe pullback before entering. VWAP filters ensure alignment with institutional flow.
+A systematic gap breakout strategy based on the Dave Mabe philosophy. The system identifies "High-Conviction Gaps" in US equities (Gap >= 3.5%, RVOL >= 2.0, Price > $5) and trades Opening Range Breakouts (ORB) on qualifying stocks.
 
-**Source of truth**: `trend-catcher-strategy.pine` (Pine Script v6). The Python implementation must maintain exact parity with the Pine Script logic. Every `engine/` module references specific Pine Script line numbers — preserve these references when editing.
+**Core thesis**: Stocks gapping with high relative volume attract institutional flow. The first 15 minutes define the battleground (opening range). Breakouts from that range, combined with ATR-based stops and time exits, produce positive expectancy.
 
 ## Project Structure
 
 ```
 config/
-├── strategy.yaml           # MNQ config (Apex prop firm, IBKR data, TradersPost execution)
-├── strategy_ethusd.yaml    # ETHUSDT config (Bybit, 5x leverage, direct execution)
+├── gap_breakout.yaml         # All strategy parameters (gap filter, ORB, risk, costs)
 
-engine/                     # Core strategy logic (must match Pine Script)
-├── indicators.py           # DEMA, ATR, trailing bands (ratchet), VWAP
-├── trend.py                # Trend state machine (+1/-1), switch detection
-├── signals.py              # Armed state machine — arm/expire/cancel, entry conditions
-├── pullback.py             # 5-min pullback detection within 1H bars
-├── session.py              # Session time filtering
-├── regime.py               # SMA slope regime filter (ETH only)
+engine/                       # Core strategy logic
+├── indicators.py             # EMA, ATR (Wilder's smoothing)
+├── gap.py                    # Gap detection, RVOL calculation, gap calendar builder
+├── orb.py                    # Opening Range Breakout signal engine
+├── session.py                # Session time filtering
 
-risk/
-├── stops.py                # SL/TP calculation (ATR-based or fixed), trailing stops
-├── compliance.py           # Apex prop firm: DrawdownMonitor, ConsistencyRuleChecker, ContractScaler
-
-backtest/                   # Backtrader-based backtesting
-├── strategy.py             # TrendCatcherStrategy (bt.Strategy subclass)
-├── run.py                  # Main backtest runner (MNQ)
-├── run_ethusd.py           # ETH backtest runner
-├── feeds.py                # Data feed loading (parquet → bt.feeds)
-├── commission.py           # MNQ/ETH cost models
-├── analyzers.py            # PropFirmAnalyzer, TradeDurationAnalyzer
-├── optimize.py             # Parameter optimization
-├── compare_sessions.py     # Session window comparison
-├── compare_timeframes.py   # Timeframe comparison
-├── validate_ethusd.py      # ETH validation suite
-
-live/                       # MNQ live trading (IBKR + TradersPost)
-├── runner.py               # Main loop: IBKR data → indicators → webhook signals
-├── monitor.py              # LiveMonitor: equity tracking, kill switch
-├── webhook.py              # TradersPost webhook client
-├── state.py                # Persistent state (JSON)
-├── scheduler.py            # APScheduler-based bar processing
-
-live_crypto/                # ETHUSDT live trading (Bybit direct)
-├── runner.py               # Main loop: Bybit klines → indicators → place_order
-├── bybit_client.py         # Bybit API wrapper (pybit)
-├── monitor.py              # Simplified monitor (no prop firm rules)
-├── state.py                # Persistent state
+backtest/                     # Backtrader-based backtesting
+├── gap_orb_strategy.py       # GapBreakoutStrategy (single-ticker bt.Strategy)
+├── portfolio_strategy.py     # PortfolioGapBreakoutStrategy (multi-ticker)
+├── run_gap.py                # Single-ticker backtest runner
+├── run_portfolio.py          # Portfolio backtest runner (multi-phase)
+├── commission.py             # US equity cost model (per-share + minimum)
+├── analyzers.py              # TradeDurationAnalyzer, PortfolioAnalyzer
 
 data/
-├── fetch.py                # IBKR data pipeline (ib_async), parquet caching
-├── fetch_binance.py        # Bybit/Binance kline fetcher
-├── cache/                  # Parquet files (1-min bars, resampled)
+├── fetch_equity.py           # US equity data via yfinance (daily + intraday)
+├── cache/                    # Cached data files
 
-tests/                      # pytest suite
-├── test_indicators.py      # DEMA, ATR, trailing band math
-├── test_signals.py         # Armed state machine transitions
-├── test_entries.py         # Entry condition logic
-├── test_compliance.py      # Prop firm rules
-├── test_regime.py          # Regime filter
+tests/                        # pytest suite
+├── test_indicators.py        # EMA, ATR math
+├── test_gap.py               # Gap detection, RVOL, filtering
+├── test_orb.py               # ORB engine signals
 
-strategy.md                 # Full strategy spec (thesis, signal logic, filters, risk)
-trend-catcher-strategy.pine # Pine Script v6 source (canonical)
+get_gap_candidates.py         # Daily gap scanner (CLI tool)
+calculate_expectancy.py       # Post-trade analysis (profit factor, win rate)
+PRD.md                        # Product Requirements Document
 ```
 
 ## Critical Rules
 
-1. **Pine Script parity is non-negotiable.** Every `engine/` module cites Pine Script line numbers. When changing signal logic, update both Pine Script and Python. When in doubt, the Pine Script is correct.
+1. **Mabe criteria are non-negotiable.** Gap >= 3.5%, RVOL >= 2.0, Price > $5. These three filters define whether a stock is "in play."
 
-2. **Processing order matters.** The ArmedStateMachine in `engine/signals.py` must process in this exact order per bar: (1) arm on trend switch, (2) expire if waited too long, (3) cancel on opposite signal. Changing this order breaks parity.
+2. **ORB logic is time-critical.** The opening range is defined by the first N minutes (default: 15 min) after market open (9:30 ET). Breakout = close above range high. Breakdown = close below range low. Max 1 trade per day per ticker.
 
-3. **Cost estimates must be conservative.** MNQ all-in: $1.94/round-trip. ETH: 0.02% + 2bps slippage. Overestimate rather than underestimate.
+3. **Time stop matters.** All trades have a hard exit at 120 minutes OR market close (16:00 ET), whichever comes first. Trade duration is the strongest predictor of success.
 
-4. **Prop firm compliance (MNQ).** Apex $50K account: $2,500 max trailing drawdown, kill switch at 90% ($2,250), 30% consistency rule, 10 contract max (5 below scaling threshold).
+4. **Cost estimates must be conservative.** US equities: $0.005/share commission (min $1.00), 0.05% slippage.
 
 ## Running Things
 
 ```bash
 # Tests
-PYTHONPATH=. .venv/bin/python -m pytest tests/ -v
+PYTHONPATH=. pytest tests/ -v
 
-# Backtest (MNQ)
-.venv/bin/python -m backtest.run
+# Backtest (single ticker)
+PYTHONPATH=. python -m backtest.run_gap
 
-# Backtest (ETHUSDT)
-.venv/bin/python -m backtest.run_ethusd
+# Backtest (portfolio)
+PYTHONPATH=. python -m backtest.run_portfolio
+PYTHONPATH=. python -m backtest.run_portfolio --universe nasdaq100
+PYTHONPATH=. python -m backtest.run_portfolio --universe AAPL,TSLA,NVDA
 
-# Live MNQ (requires IBKR Gateway on localhost:4002)
-.venv/bin/python -m live.runner          # live
-.venv/bin/python -m live.runner --test   # simulate
-
-# Live ETHUSDT
-./start_live.sh --preflight              # pre-flight checks
-./start_live.sh --simulate               # dry run (no API)
-./start_live.sh --test                   # testnet
-./start_live.sh                          # mainnet
-
-# Simulation (no external connections)
-PYTHONPATH=. .venv/bin/python -m live_crypto --simulate
+# Gap scanner
+PYTHONPATH=. python get_gap_candidates.py
 ```
 
 ## Config
 
-All strategy parameters live in `config/strategy.yaml` (MNQ) and `config/strategy_ethusd.yaml` (ETH). Key parameters:
+All parameters live in `config/gap_breakout.yaml`:
 
-- `trend_catcher.atr_length/atr_multiplier/smoothing_period` — core indicator params
-- `entry.max_wait_bars` — armed state expiry (bars before pullback times out)
-- `risk.sl_atr_mult / rr_ratio` — stop-loss and reward:risk
-- `filters.*` — VWAP, session, volume, regime toggles
+- `gap_filter.gap_threshold_pct` — minimum gap % (3.5)
+- `gap_filter.rvol_threshold` — minimum RVOL (2.0)
+- `gap_filter.price_floor` — minimum stock price ($5)
+- `orb.range_minutes` — opening range duration (15 min)
+- `orb.rr_ratio` — reward:risk ratio (2.0)
+- `risk.sl_atr_mult` — stop-loss ATR multiple (1.0)
+- `risk.time_exit_mins` — hard time stop (120 min)
+- `portfolio.max_positions` — max concurrent positions (5)
 
 ## Environment
 
 - Python 3.12+ with `.venv/`
-- `.env` holds `TRADERSPOST_WEBHOOK_URL`, `BYBIT_API_KEY`, `BYBIT_API_SECRET`
-- Data cached as parquet in `data/cache/`
+- Data fetched via yfinance, cached in `data/cache/`
 - Backtest results saved as JSON in `backtest_results/`
 
 ## Slash Commands
@@ -123,15 +92,12 @@ All strategy parameters live in `config/strategy.yaml` (MNQ) and `config/strateg
 - `/strategy:status` — show strategy pipeline status
 - `/strategy:backtest` — run backtest validation suite
 - `/strategy:iterate` — create new version for parameter/logic changes
-- `/strategy:promote` — move strategy through lifecycle stages
 - `/backtest:run` — run a backtest
 - `/backtest:validate` — validate backtest results
-- `/backtest:compare-sessions` — compare session windows
-- `/backtest:compare-timeframes` — compare timeframe variants
 
 ## Key Principles
 
 - Trade duration is the strongest predictor of success — always analyze it
 - No strategy goes live without walk-forward validation
 - Every version must be fully reproducible from source
-- When changing engine logic, write a test first, verify against Pine Script
+- When changing engine logic, write a test first

@@ -1,94 +1,11 @@
 """
 Custom Backtrader Analyzers
-Implements: PropFirmAnalyzer, TradeDurationAnalyzer, PortfolioAnalyzer
+Implements: TradeDurationAnalyzer, PortfolioAnalyzer
 """
 
 from collections import defaultdict
-from datetime import date
 
 import backtrader as bt
-
-
-class PropFirmAnalyzer(bt.Analyzer):
-    """
-    Tracks Apex Trader Funding-specific metrics:
-    - Trailing drawdown (EOD)
-    - Daily P&L for consistency rule (30%)
-    - Max single-day loss
-    """
-
-    params = (
-        ("max_trailing_dd", 2500.0),
-        ("consistency_threshold", 0.30),
-    )
-
-    def start(self):
-        self.starting_equity = self.strategy.broker.getvalue()
-        self.peak_equity = self.starting_equity
-        self.max_trailing_dd = 0.0
-        self.daily_pnl = defaultdict(float)
-        self.prev_equity = self.starting_equity
-        self.current_date = None
-        self.kill_switch_triggered = False
-        self.kill_switch_date = None
-
-    def next(self):
-        current_equity = self.strategy.broker.getvalue()
-        dt = self.strategy.datetime.date()
-
-        # Track daily P&L
-        if self.current_date != dt:
-            if self.current_date is not None:
-                self.daily_pnl[self.current_date] = current_equity - self.prev_equity
-                self.prev_equity = current_equity
-            self.current_date = dt
-
-        # Trailing drawdown (EOD-style: update peak at end of day)
-        self.peak_equity = max(self.peak_equity, current_equity)
-        dd = self.peak_equity - current_equity
-        self.max_trailing_dd = max(self.max_trailing_dd, dd)
-
-        # Kill switch check
-        if not self.kill_switch_triggered and dd >= self.p.max_trailing_dd * 0.90:
-            self.kill_switch_triggered = True
-            self.kill_switch_date = dt
-
-    def stop(self):
-        # Capture final day
-        final_equity = self.strategy.broker.getvalue()
-        if self.current_date is not None:
-            self.daily_pnl[self.current_date] = final_equity - self.prev_equity
-
-    def get_analysis(self):
-        # Consistency rule violations
-        total_profit = sum(p for p in self.daily_pnl.values() if p > 0)
-        violations = []
-        if total_profit > 0:
-            for dt, pnl in self.daily_pnl.items():
-                if pnl > 0 and pnl / total_profit > self.p.consistency_threshold:
-                    violations.append({
-                        "date": dt,
-                        "pnl": pnl,
-                        "pct_of_total": pnl / total_profit,
-                    })
-
-        return {
-            "starting_equity": self.starting_equity,
-            "final_equity": self.strategy.broker.getvalue(),
-            "total_pnl": self.strategy.broker.getvalue() - self.starting_equity,
-            "peak_equity": self.peak_equity,
-            "max_trailing_dd": self.max_trailing_dd,
-            "max_trailing_dd_pct": self.max_trailing_dd / self.starting_equity * 100,
-            "kill_switch_triggered": self.kill_switch_triggered,
-            "kill_switch_date": self.kill_switch_date,
-            "daily_pnl": dict(self.daily_pnl),
-            "consistency_violations": violations,
-            "is_consistent": len(violations) == 0,
-            "max_single_day_loss": min(self.daily_pnl.values()) if self.daily_pnl else 0,
-            "max_single_day_gain": max(self.daily_pnl.values()) if self.daily_pnl else 0,
-            "profitable_days": sum(1 for p in self.daily_pnl.values() if p > 0),
-            "losing_days": sum(1 for p in self.daily_pnl.values() if p < 0),
-        }
 
 
 class TradeDurationAnalyzer(bt.Analyzer):
