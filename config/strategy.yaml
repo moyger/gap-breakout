@@ -1,0 +1,57 @@
+instrument:
+  symbol: MNQ
+  exchange: CME
+  point_value: 2.0
+  tick_size: 0.25
+  tick_value: 0.50
+
+trend_catcher:
+  atr_length: 10
+  atr_multiplier: 1.5
+  smoothing_period: 5
+
+filters:
+  vwap_enabled: true
+  session_enabled: false   # TEMP: disabled for testing
+  session_start: "0900"
+  session_end: "1300"
+  session_tz: "America/New_York"
+
+entry:
+  max_wait_bars: 10
+  pullback_tf: "1min"  # Base data: 1-min bars from IBKR, resampled to 5-min for pullback detection
+  pullback_resample: "5min"
+
+risk:
+  sl_mode: "ATR"            # "ATR" or "Fixed"
+  sl_atr_mult: 2.0
+  sl_fixed_dollars: 200.0
+  rr_ratio: 4.0
+  trail_after_1r: false
+  qty: 2
+
+costs:
+  commission_per_contract: 0.62   # Tradovate round-trip
+  exchange_fees: 0.32             # CME + NFA + clearing round-trip
+  slippage_ticks: 1               # Per side
+  # All-in: $0.62 + $0.32 + $1.00 (slippage) = $1.94/round-trip
+
+data:
+  source: "ibkr"
+  base_timeframe: "1min"
+  lookback_years: 1
+  cache_format: "parquet"
+  cache_dir: "data/cache"
+
+traderspost:
+  webhook_url: "${TRADERSPOST_WEBHOOK_URL}"
+  enabled: true
+
+prop_firm:
+  name: "apex"
+  account_size: 50000
+  max_trailing_drawdown: 2500
+  kill_switch_threshold: 0.90   # Flatten at 90% of max DD ($2,250)
+  consistency_rule: 0.30        # No single day > 30% of total profits
+  max_contracts: 10
+  scaling_threshold_buffer: 100 # Full contracts above starting + DD + buffer

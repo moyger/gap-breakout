@@ -1,0 +1,22 @@
+# Python
+venv/
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+
+# Data cache (large parquet files)
+data/cache/
+
+# Backtest results (generated)
+backtest_results/
+
+# Environment
+.env
+.env.local
+
+# OS
+.DS_Store
+
+# Claude
+.claude/scheduled_tasks.lock

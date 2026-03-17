@@ -1,0 +1,58 @@
+instrument:
+  symbol: "US_EQUITIES"
+  point_value: 1.0   # Equities: $1 per share
+  tick_size: 0.01
+
+gap_filter:
+  gap_threshold_pct: 3.5    # Minimum gap % from prior close
+  rvol_threshold: 2.0       # Minimum relative volume vs 10-day avg
+  rvol_lookback_days: 10    # Days to compute average volume
+  price_floor: 5.0          # Minimum stock price
+
+orb:
+  range_minutes: 15          # First 15-min candle defines the range
+  open_hour: 9
+  open_minute: 30
+  last_entry_hour: 12       # No entries after 12:00 ET
+  last_entry_minute: 0
+  flatten_hour: 16           # Market close exit
+  flatten_minute: 0
+  stop_mode: "atr"           # "atr" (1x ATR) or "opposite" (range-based)
+  rr_ratio: 2.0
+
+risk:
+  sl_mode: "ATR"
+  sl_atr_period: 14
+  sl_atr_mult: 1.0           # 1x ATR(14) stop loss per PRD
+  time_exit_mins: 120         # Hard exit after 120 minutes
+  qty: 100                    # Shares per trade
+
+session:
+  start: "0930"
+  end: "1600"
+  tz: "America/New_York"
+
+costs:
+  commission_per_share: 0.005   # IBKR per-share
+  min_commission: 1.00
+  slippage_pct: 0.05            # 5 bps slippage
+
+data:
+  source: "yfinance"
+  base_timeframe: "1min"       # Will resample from 1-min or use 5m/15m
+  lookback_years: 1
+  cache_format: "parquet"
+  cache_dir: "data/cache"
+
+portfolio:
+  max_positions: 5               # Max simultaneous positions
+  alloc_mode: "equal_weight"     # "equal_weight" or "atr_parity"
+  max_alloc_pct: 0.20            # Max 20% of capital per position
+  initial_capital: 100000
+  rank_by: "gap_pct"             # Rank candidates by: "gap_pct" or "rvol"
+  top_n_per_day: 5               # Max candidates per day
+
+scanner:
+  universe: "sp500"            # "sp500", "nasdaq100", or custom list
+  top_n: 5                     # Show top N gap candidates
+  news_enabled: false          # Catalyst lookup (future)
