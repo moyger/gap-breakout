@@ -35,8 +35,13 @@ tests/                        # pytest suite
 ├── test_gap.py               # Gap detection, RVOL, filtering
 ├── test_orb.py               # ORB engine signals
 
+api/
+├── app.py                    # FastAPI application (scanner, backtest, results)
+
 get_gap_candidates.py         # Daily gap scanner (CLI tool)
 calculate_expectancy.py       # Post-trade analysis (profit factor, win rate)
+Dockerfile                    # Container deployment (Railway, Render, Fly.io)
+Procfile                      # Heroku/Railway process definition
 PRD.md                        # Product Requirements Document
 ```
 
@@ -66,6 +71,10 @@ PYTHONPATH=. python -m backtest.run_portfolio --universe AAPL,TSLA,NVDA
 
 # Gap scanner
 PYTHONPATH=. python get_gap_candidates.py
+
+# API server (local)
+PYTHONPATH=. uvicorn api.app:app --reload --port 8000
+# Swagger docs at http://localhost:8000/docs
 ```
 
 ## Config
@@ -80,6 +89,34 @@ All parameters live in `config/gap_breakout.yaml`:
 - `risk.sl_atr_mult` — stop-loss ATR multiple (1.0)
 - `risk.time_exit_mins` — hard time stop (120 min)
 - `portfolio.max_positions` — max concurrent positions (5)
+
+## API Endpoints
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/health` | Health check |
+| GET | `/api/scan` | Scan for gap candidates (query params: date, universe, gap, rvol, top_n) |
+| POST | `/api/backtest` | Run single-ticker backtest (background job) |
+| POST | `/api/backtest/portfolio` | Run portfolio backtest (background job) |
+| GET | `/api/backtest/status/{job_id}` | Poll backtest job status |
+| GET | `/api/results` | List saved backtest results |
+| GET | `/api/results/{filename}` | Get specific backtest result |
+| POST | `/api/expectancy` | Compute expectancy metrics from trade log |
+| GET | `/api/config` | Return current strategy config |
+
+## Deployment
+
+```bash
+# Docker (Railway, Render, Fly.io)
+docker build -t gap-breakout .
+docker run -p 8000:8000 gap-breakout
+
+# Railway
+railway up
+
+# Render — set build command: pip install -r requirements.txt
+# Render — set start command: uvicorn api.app:app --host 0.0.0.0 --port $PORT
+```
 
 ## Environment
 
