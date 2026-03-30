@@ -204,3 +204,182 @@ class ORBEngine:
             result["target_price"] = target
 
         return result
+
+
+# ---------------------------------------------------------------------------
+# Base-Hit ORB Tracker (for strategy_base_hit)
+# ---------------------------------------------------------------------------
+
+@dataclass
+class BaseHitOpeningRange:
+    """Tracks the opening range for the base-hit strategy."""
+    date: object = None
+    high: float = float("-inf")
+    low: float = float("inf")
+    is_complete: bool = False
+    breakout_traded: bool = False
+
+    @property
+    def range_size(self) -> float:
+        if self.high == float("-inf") or self.low == float("inf"):
+            return 0.0
+        return self.high - self.low
+
+    @property
+    def is_valid(self) -> bool:
+        return self.high > float("-inf") and self.low < float("inf")
+
+
+class BaseHitORBTracker:
+    """
+    Lightweight ORB tracker for the base-hit strategy.
+
+    Detects breakouts beyond the opening range with:
+    - Buffer points above/below range
+    - Strong/weak close confirmation
+    - Range size min/max filters
+    - One trade per day max
+    """
+
+    def __init__(
+        self,
+        or_start: str = "0930",
+        or_end: str = "0945",
+        cutoff: str = "1030",
+        min_range: float = 10.0,
+        max_range: float = 30.0,
+        buffer_points: float = 2.0,
+        tz: str = "America/New_York",
+    ):
+        self.or_start = int(or_start)
+        self.or_end = int(or_end)
+        self.cutoff = int(cutoff)
+        self.min_range = min_range
+        self.max_range = max_range
+        self.buffer_points = buffer_points
+        self.tz = pytz.timezone(tz)
+        self._current_range = BaseHitOpeningRange()
+
+    def reset(self):
+        self._current_range = BaseHitOpeningRange()
+
+    @property
+    def current_range(self) -> BaseHitOpeningRange:
+        return self._current_range
+
+    def _to_et(self, timestamp):
+        if timestamp.tzinfo is None:
+            ts_et = pytz.utc.localize(timestamp).astimezone(self.tz)
+        else:
+            ts_et = timestamp.astimezone(self.tz)
+        return ts_et
+
+    def update(self, timestamp, open_: float, high: float, low: float,
+               close: float) -> tuple[bool, bool]:
+        """
+        Process one bar. Returns (breakout_long, breakout_short).
+        """
+        ts_et = self._to_et(timestamp)
+        et_time = ts_et.hour * 100 + ts_et.minute
+        et_date = ts_et.date()
+
+        if self._current_range.date != et_date:
+            self._current_range = BaseHitOpeningRange(date=et_date)
+
+        orng = self._current_range
+
+        # Phase 1: OR Window
+        if et_time >= self.or_start and et_time < self.or_end:
+            orng.high = max(orng.high, high)
+            orng.low = min(orng.low, low)
+            return False, False
+
+        if et_time >= self.or_end and not orng.is_complete:
+            orng.is_complete = True
+
+        if orng.breakout_traded or not orng.is_complete or not orng.is_valid:
+            return False, False
+
+        if et_time >= self.cutoff:
+            return False, False
+
+        rng = orng.range_size
+        if rng < self.min_range or rng > self.max_range:
+            return False, False
+
+        # Phase 2: Breakout detection
+        breakout_long = False
+        breakout_short = False
+
+        bar_range = high - low
+        if bar_range <= 0:
+            return False, False
+
+        close_position = (close - low) / bar_range
+
+        if close > orng.high + self.buffer_points and close_position >= 0.70:
+            breakout_long = True
+
+        if close < orng.low - self.buffer_points and close_position <= 0.30:
+            breakout_short = True
+
+        if breakout_long or breakout_short:
+            orng.breakout_traded = True
+
+        return breakout_long, breakout_short
+
+
+def compute_orb_signals(
+    timestamps: pd.DatetimeIndex,
+    open_: pd.Series,
+    high: pd.Series,
+    low: pd.Series,
+    close: pd.Series,
+    or_start: str = "0930",
+    or_end: str = "0945",
+    cutoff: str = "1030",
+    min_range: float = 10.0,
+    max_range: float = 30.0,
+    buffer_points: float = 2.0,
+    tz: str = "America/New_York",
+) -> tuple[pd.Series, pd.Series, pd.Series]:
+    """
+    Vectorized ORB signal generation for backtesting.
+
+    Returns (orb_long, orb_short, or_range_size) as Series.
+    """
+    import numpy as np
+
+    tracker = BaseHitORBTracker(
+        or_start=or_start, or_end=or_end, cutoff=cutoff,
+        min_range=min_range, max_range=max_range,
+        buffer_points=buffer_points, tz=tz,
+    )
+
+    n = len(close)
+    long_signals = np.zeros(n, dtype=bool)
+    short_signals = np.zeros(n, dtype=bool)
+    range_sizes = np.zeros(n, dtype=np.float64)
+
+    for i in range(n):
+        ts = timestamps[i]
+        if isinstance(ts, pd.Timestamp):
+            ts = ts.to_pydatetime()
+
+        bl, bs = tracker.update(
+            timestamp=ts,
+            open_=float(open_.iloc[i]),
+            high=float(high.iloc[i]),
+            low=float(low.iloc[i]),
+            close=float(close.iloc[i]),
+        )
+        long_signals[i] = bl
+        short_signals[i] = bs
+        range_sizes[i] = tracker.current_range.range_size
+
+    idx = close.index
+    return (
+        pd.Series(long_signals, index=idx, name="orb_long"),
+        pd.Series(short_signals, index=idx, name="orb_short"),
+        pd.Series(range_sizes, index=idx, name="or_range_size"),
+    )

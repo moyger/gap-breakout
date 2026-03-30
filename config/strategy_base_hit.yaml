@@ -1,0 +1,72 @@
+instrument:
+  symbol: MNQ
+  exchange: CME
+  point_value: 2.0
+  tick_size: 0.25
+  tick_value: 0.50
+
+base_hit:
+  bar_tf: "3min"
+
+  # VWAP Reversion parameters
+  vwap_deviation_threshold: 15    # points from VWAP to trigger signal
+  rsi_period: 8
+  rsi_oversold: 25
+  rsi_overbought: 75
+  reversal_bar_required: true
+  volume_confirmation: true
+  volume_lookback: 20
+  volume_mult: 1.2                # volume > 1.2x 20-bar avg
+
+  # Opening Range Breakout parameters
+  orb_enabled: true
+  orb_start: "0930"               # OR window start (ET)
+  orb_end: "0945"                 # OR window end (ET)
+  orb_buffer_points: 2            # breakout must exceed range by 2pts
+  orb_max_range: 30               # skip if OR > 30 points (too wide)
+  orb_min_range: 10               # skip if OR < 10 points (too tight)
+  orb_cutoff: "1030"              # no ORB entries after 10:30 ET
+
+risk:
+  tp_points: 15                   # take profit target (points)
+  sl_points: 10                   # fixed stop loss (points)
+  partial_exit_points: 10         # take 50% at this level
+  partial_exit_pct: 0.5           # fraction to exit at partial
+  time_exit_bars: 10              # max bars to hold (10 x 3min = 30min)
+  trail_after_partial: true       # trail remainder after partial
+
+  max_daily_trades: 5
+  max_daily_loss_points: 25       # daily loss limit in points
+  max_consecutive_losses: 3       # pause after 3 consecutive losses
+  pause_bars: 10                  # cooldown after loss streak (10 x 3min = 30min)
+  qty: 2                          # contracts per trade
+
+session:
+  active_start: "0945"            # ET -- after opening range
+  active_end: "1530"              # ET -- before close
+  avoid_lunch: true
+  lunch_start: "1130"
+  lunch_end: "1300"
+  timezone: "America/New_York"
+
+costs:
+  commission_per_contract: 0.62   # Tradovate round-trip per side
+  exchange_fees: 0.32             # CME + NFA + clearing round-trip
+  slippage_ticks: 1               # Per side
+  # All-in: $0.62 + $0.32 + $1.00 (slippage) = $1.94/round-trip
+
+data:
+  source: "ibkr"
+  base_timeframe: "1min"
+  strategy_timeframe: "3min"      # Primary bars for signal generation
+  lookback_years: 1
+  cache_format: "parquet"
+  cache_dir: "data/cache"
+
+prop_firm:
+  name: "apex"
+  account_size: 50000
+  max_trailing_drawdown: 2500
+  kill_switch_threshold: 0.90
+  consistency_rule: 0.30
+  max_contracts: 10
